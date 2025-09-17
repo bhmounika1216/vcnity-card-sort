@@ -1,0 +1,299 @@
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VCINITY Card Sorting</title>
+  <style>
+    :root{
+      --bg:#fdfdfd;
+      --panel:#ffffff;
+      --ink:#1e293b;
+      --muted:#64748b;
+      --line:#e2e8f0;
+      --accent:#c7d2fe;
+      --accent-2:#bae6fd;
+      --accent-3:#bbf7d0;
+      --shadow:0 4px 12px rgba(0,0,0,.08);
+      --radius:16px;
+    }
+    html,body{height:100%}
+    body{
+      margin:0; font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial;
+      color:var(--ink);
+      background:
+        radial-gradient(800px 500px at 10% 10%, rgba(199,210,254,.35), transparent 60%),
+        radial-gradient(800px 500px at 90% 30%, rgba(186,230,253,.35), transparent 65%),
+        radial-gradient(800px 600px at 50% 100%, rgba(187,247,208,.3), transparent 65%),
+        var(--bg);
+    }
+    header{position:sticky; top:0; z-index:10; background:rgba(255,255,255,.9); backdrop-filter:saturate(140%) blur(6px); border-bottom:1px solid var(--line)}
+    .wrap{max-width:1200px; margin:0 auto; padding:18px 20px}
+    .title{display:flex; align-items:center; justify-content:center; gap:12px; font-weight:800; text-transform:uppercase; font-size:20px; color:var(--ink)}
+    .title .dot{width:8px;height:8px;border-radius:99px;background:var(--accent)}
+    .sub{opacity:.7; text-align:center; margin-top:6px; font-size:13px}
+    .toolbar{display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:14px}
+    .btn{background:#fff; border:1px solid var(--line); color:var(--ink); padding:10px 14px; border-radius:12px; cursor:pointer; font-weight:600; box-shadow:var(--shadow); transition:transform .08s ease}
+    .btn:hover{transform:translateY(-1px); background:#f8fafc}
+    .btn.accent{background:var(--accent); border-color:var(--accent)}
+    .btn.good{background:var(--accent-3); border-color:var(--accent-3)}
+
+    .board{max-width:1200px; margin:20px auto; padding:0 16px 10px; display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px}
+    .column{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); display:flex; flex-direction:column; min-height:200px}
+    .col-header{display:flex; align-items:center; justify-content:center; padding:12px 14px; border-bottom:1px solid var(--line); font-weight:700; letter-spacing:.3px; color:var(--muted); text-align:center}
+    .dropzone{flex:1; padding:10px; display:flex; flex-direction:column; gap:10px}
+    .dropzone.hover{outline:2px dashed var(--accent-2); outline-offset:-6px; border-radius:14px}
+
+    .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:10px 12px; cursor:grab; user-select:none; box-shadow:var(--shadow); display:flex; align-items:center; justify-content:space-between; gap:8px}
+    .card.dragging{opacity:.6}
+    .card .text{font-weight:600}
+    .pill{font-size:11px; padding:4px 8px; border-radius:999px; background:#f1f5f9; border:1px solid var(--line)}
+
+    .pool-wrap{max-width:1200px; margin:10px auto 60px; padding:0 16px}
+    .pool-title{font-weight:800; text-transform:uppercase; letter-spacing:.35px; opacity:.85; margin:6px 2px 10px}
+    .pool{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px}
+
+    .toast{position:fixed; right:16px; bottom:16px; background:#334155; color:#fff; border:1px solid rgba(255,255,255,.15); padding:10px 12px; border-radius:10px; display:none}
+
+    .feedback{max-width:1200px; margin:30px auto; padding:20px; background:#fff; border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow)}
+    .feedback h3{margin-top:0; color:var(--muted)}
+    .feedback label{display:block; margin-bottom:8px; font-weight:600}
+    .feedback textarea{width:100%; min-height:100px; padding:8px; border:1px solid var(--line); border-radius:8px; font-family:inherit}
+    .feedback .rating{display:flex; align-items:center; gap:10px; margin-top:10px}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="title"><span class="dot"></span> VCINITY APP <span class="dot"></span></div>
+      <div class="sub">Open Card Sorting • Drag cards from the pool into the question categories. Share your results.</div>
+      <div class="toolbar">
+        <button class="btn accent" id="addCardBtn">+ Add Card</button>
+        <button class="btn" id="shareBtn">Share Results (URL)</button>
+        <button class="btn good" id="resetBtn">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="board" id="board"></main>
+
+  <section class="pool-wrap">
+    <div class="pool-title">Card Pool (Drag into questions)</div>
+    <div class="pool dropzone" id="pool"></div>
+  </section>
+
+  <!-- Feedback section -->
+  <section class="feedback">
+    <h3>Feedback</h3>
+    <label for="overallRange">On a scale of 1–10, how good did the app feel when you used it?</label>
+    <div class="rating">
+      <input id="overallRange" type="range" min="1" max="10" step="1">
+      <span id="overallValue">5/10</span>
+    </div>
+
+    <label for="extraNotes">Suggestions and Recommendations:</label>
+    <textarea id="extraNotes" placeholder="Type your thoughts here..."></textarea>
+  </section>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const uid = () => Math.random().toString(36).slice(2, 9);
+    const showToast = (msg) => {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(()=> t.style.display='none', 2200);
+    };
+    const encodeState = (state) => btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+    const decodeState = (str) => JSON.parse(decodeURIComponent(escape(atob(str))));
+
+    const DEFAULT_STATE = {
+      title: 'VCINITY Card Sort',
+      overallRating: 5,
+      notes: '',
+      categories: [
+        { id: uid(), title: 'Liked Features ', cards: [] },
+        { id: uid(), title: 'Disliked Features', cards: [] },
+        { id: uid(), title: 'Features you suggest for improvement', cards: [] },
+        { id: uid(), title: 'Feature to Add or Remove', cards: [] },
+      ],
+      pool: [
+        { id: uid(), text: 'Orientation Events' },
+        { id: uid(), text: 'University Workshops' },
+        { id: uid(), text: 'Social / Networking Events' },
+        { id: uid(), text: 'Club & Society Finder' },
+        { id: uid(), text: 'Peer Mentorship' },
+        { id: uid(), text: 'Senior Student Q&A' },
+        { id: uid(), text: 'Buddy System' },
+        { id: uid(), text: 'Study Groups' },
+        { id: uid(), text: 'Course Guidance' },
+        { id: uid(), text: 'Unit Selection Help' },
+        { id: uid(), text: 'Career Pathway Advice' },
+        { id: uid(), text: 'Assignment & Exam Tips' },
+        { id: uid(), text: 'Mental Health Support' },
+        { id: uid(), text: 'Lifestyle Planner (Daily/Weekly)' },
+        { id: uid(), text: 'Fitness / Health Activities' },
+        { id: uid(), text: 'Safety & Support Services' },
+        { id: uid(), text: 'Chatbot Q&A' },
+        { id: uid(), text: 'Notifications / Inbox' },
+        { id: uid(), text: 'Personalised Dashboard' },
+        { id: uid(), text: 'Event Calendar' },
+        { id: uid(), text: 'Profile Customisation' }
+      ]
+    };
+
+    const STORAGE_KEY = 'vcinity_card_sort_feedback';
+    let STATE = (function(){
+      const params = new URLSearchParams(location.search);
+      const token = params.get('s');
+      if(token){ try{ const d = decodeState(token); localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); return d; }catch(e){} }
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if(cached){ try{ return JSON.parse(cached); } catch(_){} }
+      return structuredClone(DEFAULT_STATE);
+    })();
+
+    function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE)); }
+
+    const board = document.getElementById('board');
+    const poolEl = document.getElementById('pool');
+    const overallRange = document.getElementById('overallRange');
+    const overallValue = document.getElementById('overallValue');
+    const extraNotes = document.getElementById('extraNotes');
+
+    function render(){
+      overallRange.value = STATE.overallRating;
+      overallValue.textContent = `${STATE.overallRating}/10`;
+      extraNotes.value = STATE.notes;
+
+      board.innerHTML = '';
+      STATE.categories.forEach((cat)=>{
+        const col = document.createElement('section'); col.className='column'; col.dataset.catId = cat.id;
+        const header = document.createElement('div'); header.className='col-header'; header.textContent = cat.title;
+        const dz = document.createElement('div'); dz.className='dropzone';
+        dz.addEventListener('dragover', (e)=>{ e.preventDefault(); dz.classList.add('hover'); });
+        dz.addEventListener('dragleave', ()=> dz.classList.remove('hover'));
+        dz.addEventListener('drop', (e)=> onDropToCategory(e, cat.id, dz));
+        cat.cards.forEach((c, idx)=> dz.appendChild(buildCard(c, cat.id, idx, 'category')));
+        col.append(header, dz); board.appendChild(col);
+      });
+
+      poolEl.innerHTML='';
+      poolEl.addEventListener('dragover', (e)=>{ e.preventDefault(); poolEl.classList.add('hover'); });
+      poolEl.addEventListener('dragleave', ()=> poolEl.classList.remove('hover'));
+      poolEl.addEventListener('drop', onDropToPool);
+      STATE.pool.forEach((c, idx)=> poolEl.appendChild(buildCard(c, 'POOL', idx, 'pool')));
+    }
+
+    function buildCard(card, ownerId, idx, ownerType){
+      const el = document.createElement('div'); el.className='card'; el.draggable = true;
+      el.dataset.cardId = card.id; el.dataset.ownerId = ownerId; el.dataset.ownerType = ownerType; el.dataset.index = idx;
+      el.addEventListener('dragstart', onDragStart); el.addEventListener('dragend', onDragEnd);
+      const text = document.createElement('div'); text.className='text'; text.textContent = card.text;
+      const right = document.createElement('div'); right.style.display='flex'; right.style.gap='6px';
+      const up = document.createElement('span'); up.className='pill'; up.textContent='↑'; up.onclick = ()=> moveWithin(ownerId, ownerType, idx, -1);
+      const down = document.createElement('span'); down.className='pill'; down.textContent='↓'; down.onclick = ()=> moveWithin(ownerId, ownerType, idx, +1);
+      right.append(up,down);
+      el.append(text,right); return el;
+    }
+
+    let dragData = null;
+    function onDragStart(e){
+      const t = e.currentTarget;
+      t.classList.add('dragging');
+      dragData = { cardId:t.dataset.cardId, ownerId:t.dataset.ownerId, ownerType:t.dataset.ownerType, index:+t.dataset.index };
+      e.dataTransfer.effectAllowed='move';
+    }
+    function onDragEnd(e){
+      e.currentTarget.classList.remove('dragging');
+      document.querySelectorAll('.dropzone').forEach(z=> z.classList.remove('hover'));
+      poolEl.classList.remove('hover');
+    }
+
+    function getDragAfterElement(container, y) {
+      const draggableElements = [...container.querySelectorAll('.card:not(.dragging)')];
+      return draggableElements.reduce((closest, child) => {
+        const box = child.getBoundingClientRect();
+        const offset = y - box.top - box.height / 2;
+        if (offset < 0 && offset > closest.offset) {
+          return { offset: offset, element: child };
+        } else {
+          return closest;
+        }
+      }, { offset: Number.NEGATIVE_INFINITY }).element;
+    }
+
+    function onDropToCategory(e, toCatId, dropzone){
+      e.preventDefault(); if(!dragData) return;
+      const { ownerId, ownerType, index } = dragData;
+      let movedCard = null;
+
+      if(ownerType==='pool'){
+        movedCard = STATE.pool.splice(index,1)[0];
+      } else {
+        const from = STATE.categories.find(c=> c.id===ownerId);
+        movedCard = from.cards.splice(index,1)[0];
+      }
+
+      const to = STATE.categories.find(c=> c.id===toCatId);
+      const afterElement = getDragAfterElement(dropzone, e.clientY);
+      if (afterElement == null) {
+        to.cards.push(movedCard);
+      } else {
+        const insertIdx = Array.from(dropzone.children).indexOf(afterElement);
+        to.cards.splice(insertIdx, 0, movedCard);
+      }
+      save(); render();
+    }
+
+    function onDropToPool(e){
+      e.preventDefault(); if(!dragData) return;
+      const { ownerId, ownerType, index } = dragData;
+      if(ownerType==='pool') return;
+      const from = STATE.categories.find(c=> c.id===ownerId);
+      const moved = from.cards.splice(index,1)[0]; STATE.pool.push(moved);
+      save(); render();
+    }
+
+    function moveWithin(ownerId, ownerType, idx, d){
+      if(ownerType==='pool'){
+        const a=STATE.pool; const ni=Math.max(0,Math.min(a.length-1, idx+d)); if(ni===idx) return; const [c]=a.splice(idx,1); a.splice(ni,0,c);
+      } else {
+        const cat=STATE.categories.find(c=> c.id===ownerId);
+        const a=cat.cards; const ni=Math.max(0,Math.min(a.length-1, idx+d)); if(ni===idx) return; const [c]=a.splice(idx,1); a.splice(ni,0,c);
+      }
+      save(); render();
+    }
+
+    function shareURL(){
+      STATE.notes = extraNotes.value;
+      const token = encodeState(STATE);
+      const url = `${location.origin}${location.pathname}?s=${token}`;
+      navigator.clipboard.writeText(url).then(()=> showToast('Share URL copied to clipboard'));
+    }
+    function resetAll(){
+      if(!confirm('Reset board to defaults?')) return;
+      STATE = structuredClone(DEFAULT_STATE);
+      save(); render(); showToast('Board reset');
+    }
+
+    document.getElementById('addCardBtn').onclick = ()=>{
+      const name = prompt('New card title');
+      if(!name || !name.trim()) return;
+      STATE.pool.push({ id: uid(), text: name.trim() });
+      save(); render(); showToast('Card added');
+    };
+    document.getElementById('shareBtn').onclick = shareURL;
+    document.getElementById('resetBtn').onclick = resetAll;
+    overallRange.addEventListener('input', (e)=>{
+      STATE.overallRating = +e.target.value;
+      overallValue.textContent = `${STATE.overallRating}/10`;
+      save();
+    });
+    extraNotes.addEventListener('input', ()=>{
+      STATE.notes = extraNotes.value; save();
+    });
+
+    render();
+  </script>
+</body>
+</html>
